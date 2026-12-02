@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ocrtool"
+version = "0.1.0"
+description = "Offline OCR extraction and traceability pipeline with local LLM feasibility testing."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "docling==2.153.0",
+    "onnxruntime==1.32.0",
+    "opencv-python-headless==5.1.0.95",
+    "python-docx==1.2.0",
+    "pypdfium2==5.15.2",
+    "Pillow>=13.0.0,<14",
+    "httpx>=0.28.1,<1",
+    "pydantic>=2.14.0,<3",
+    "typer>=0.19.0",
+    "rich>=13.0.0",
+    "openpyxl>=3.1.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "python-multipart>=0.0.12",
+    "markdown-it-py>=3.0.0",
+    "segno>=1.6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2.0",
+    "fpdf2>=2.9.0",
+]
+
+[project.scripts]
+ocrtool = "ocrtool.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ocrtool = ["web/*", "web/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+    "ignore:`force_full_page_ocr` is deprecated:DeprecationWarning:pydantic\\.main",
+    "ignore:This field is deprecated\\. Use `generate_page_images=True`:DeprecationWarning:docling\\.",
+    "ignore:deprecated:DeprecationWarning:docling\\.models\\.stages\\.ocr\\.rapid_ocr_model",
+]

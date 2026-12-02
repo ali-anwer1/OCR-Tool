@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ocrtool — Offline Document Verification Workbench</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-name">ocrtool</span>
+          <span class="badge badge-neutral">100% Offline</span>
+        </div>
+        <div class="run-picker">
+          <label for="run-select" class="sr-only">Active Run</label>
+          <select id="run-select" aria-label="Active Run"></select>
+          <button type="button" id="btn-runs-drawer" class="btn btn-secondary">Runs</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span id="models-pill" class="status-pill status-neutral">Models: checking…</span>
+        <span id="ollama-pill" class="status-pill status-neutral">Ollama: checking…</span>
+        <button type="button" id="btn-open-settings" class="btn btn-secondary" title="Model and default mode settings">⚙ Settings</button>
+        <button type="button" id="btn-open-phone" class="btn btn-secondary" title="Upload from phone over local Wi-Fi">Phone upload</button>
+        <button type="button" id="btn-open-upload" class="btn btn-primary">+ Upload Document</button>
+      </div>
+    </header>
+
+    <section id="progress-banner" class="progress-banner" hidden aria-live="polite">
+      <div class="progress-info">
+        <strong id="progress-status">Queued</strong>
+        <span id="progress-message">Waiting…</span>
+      </div>
+      <div class="progress-bar-track" aria-hidden="true">
+        <div id="progress-bar-fill" class="progress-bar-fill"></div>
+      </div>
+    </section>
+
+    <main class="workbench">
+      <!-- Left Pane: Document Viewer + SVG BBox Overlay -->
+      <section class="pane viewer-pane" aria-label="Source Document Viewer">
+        <div class="pane-toolbar">
+          <div class="toolbar-group">
+            <button type="button" id="btn-prev-page" class="btn btn-icon" title="Previous Page">Prev</button>
+            <label for="page-select" class="sr-only">Page</label>
+            <select id="page-select" aria-label="Page"></select>
+            <button type="button" id="btn-next-page" class="btn btn-icon" title="Next Page">Next</button>
+          </div>
+
+          <div id="page-badges" class="page-badges" aria-label="Page diagnostics"></div>
+
+          <div class="toolbar-group">
+            <label for="overlay-filter" class="sr-only">Overlay Filter</label>
+            <select id="overlay-filter" aria-label="Overlay Filter">
+              <option value="all">All Elements</option>
+              <option value="low_conf" id="opt-overlay-lowconf">Low Conf (&lt; 0.80)</option>
+              <option value="cited">Cited by Selected Row</option>
+              <option value="tables">Tables Only</option>
+              <option value="handwriting">Handwriting Only</option>
+              <option value="none">Hide Overlays</option>
+            </select>
+            <button type="button" id="btn-zoom-out" class="btn btn-icon" title="Zoom Out">-</button>
+            <span id="zoom-readout" class="zoom-readout">100%</span>
+            <button type="button" id="btn-zoom-in" class="btn btn-icon" title="Zoom In">+</button>
+            <button type="button" id="btn-fit-width" class="btn btn-secondary">Fit Width</button>
+            <button type="button" id="btn-fit-page" class="btn btn-secondary">Fit Page</button>
+          </div>
+        </div>
+
+        <div id="viewer-stage" class="viewer-stage" tabindex="0" aria-label="Zoomable Document Canvas">
+          <div id="viewer-empty" class="empty-state">
+            <p>Select a run or upload a PNG, JPG, or PDF document to inspect extracted regions.</p>
+          </div>
+          <div id="page-canvas-wrap" class="page-canvas-wrap" hidden>
+            <img id="page-image" alt="Document source page" draggable="false">
+            <svg id="bbox-svg" class="bbox-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label="Extracted bounding boxes"></svg>
+          </div>
+        </div>
+
+        <div id="element-inspector" class="element-inspector">
+          <span class="inspector-placeholder">Click any bounding box on the page to inspect its OCR text, confidence, and coordinates.</span>
+        </div>
+      </section>
+
+      <!-- Right Pane: Tabbed Verification, Elements & Downloads -->
+      <section class="pane review-pane" aria-label="Verification and Exports">
+        <div class="pane-tabs" role="tablist" aria-label="Workbench Views">
+          <button type="button" role="tab" id="tab-btn-review" aria-selected="true" data-tab="review">Template Review</button>
+          <button type="button" role="tab" id="tab-btn-elements" aria-selected="false" data-tab="elements">Elements Inspector</button>
+          <button type="button" role="tab" id="tab-btn-reports" aria-selected="false" data-tab="reports">Report &amp; Downloads</button>
+        </div>
+
+        <!-- Tab 1: Template Review -->
+        <div id="tab-panel-review" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-review">
+          <div id="review-root" class="tab-panel-inner"></div>
+        </div>
+
+        <!-- Tab 2: Elements Inspector -->
+        <div id="tab-panel-elements" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-elements" hidden>
+          <div class="tab-panel-inner">
+            <div class="elements-controls">
+              <input type="search" id="el-search" placeholder="Filter by ID or text…" aria-label="Filter elements">
+              <select id="el-filter-page" aria-label="Filter by page">
+                <option value="all">All Pages</option>
+              </select>
+              <select id="el-filter-type" aria-label="Filter by element type">
+                <option value="all">All Types</option>
+              </select>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="el-filter-lowconf"> <span id="lbl-filter-lowconf">Low Conf (&lt; 0.80)</span>
+              </label>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="el-filter-hw"> Handwritten
+              </label>
+            </div>
+            <div id="elements-count" class="muted-meta">0 elements</div>
+            <div class="table-wrapper elements-table-wrap" tabindex="0" role="region" aria-label="Extracted Document Elements">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Page</th>
+                    <th>Type</th>
+                    <th>Conf</th>
+                    <th>Source</th>
+                    <th>Text</th>
+                  </tr>
+                </thead>
+                <tbody id="elements-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Report & Downloads -->
+        <div id="tab-panel-reports" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-reports" hidden>
+          <div class="tab-panel-inner">
+            <div id="downloads-panel" class="downloads-panel"></div>
+            <div class="report-switcher">
+              <button type="button" id="btn-md-doc" class="btn btn-secondary active">document.md</button>
+              <button type="button" id="btn-md-report" class="btn btn-secondary">Template Report</button>
+            </div>
+            <div id="incomplete-banner" class="alert-banner alert-danger" hidden>
+              <strong>INCOMPLETE RUN:</strong> One or more LLM chunks failed; results reflect partial extraction.
+            </div>
+            <article id="markdown-preview" class="markdown-preview">
+              <p class="muted-meta">Select a run to view rendered Markdown reports.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Runs History Drawer -->
+  <aside id="runs-drawer" class="runs-drawer" hidden aria-label="Run History">
+    <div class="drawer-header">
+      <h2>Workspace Runs</h2>
+      <button type="button" id="btn-close-drawer" class="btn btn-icon" aria-label="Close Runs Drawer">✕</button>
+    </div>
+    <div id="runs-drawer-list" class="runs-drawer-list"></div>
+  </aside>
+
+  <!-- Upload Modal Dialog -->
+  <dialog id="upload-dialog" closedby="any" aria-labelledby="upload-dialog-title">
+    <div class="dialog-header">
+      <h1 id="upload-dialog-title">Upload Document for Extraction</h1>
+      <button type="button" id="btn-close-upload" class="btn btn-icon" aria-label="Close Upload Dialog">✕</button>
+    </div>
+    <form id="upload-form" class="upload-form">
+      <div id="dropzone" class="dropzone" tabindex="0">
+        <input type="file" id="upload-file" name="file" accept=".png,.jpg,.jpeg,.pdf" required hidden>
+        <p class="dropzone-title">Drag &amp; drop PNG, JPG, or PDF here, or <button type="button" id="btn-browse-file" class="link-btn">browse file</button></p>
+        <p id="selected-file-name" class="muted-meta">No file selected</p>
+      </div>
+
+      <div class="mode-picker" role="radiogroup" aria-label="Document type">
+        <label class="mode-card">
+          <input type="radio" name="mode" value="document" checked>
+          <span class="mode-card-title">Printed document</span>
+          <span class="mode-card-desc">Typed or printed PDFs and scans</span>
+        </label>
+        <label class="mode-card">
+          <input type="radio" name="mode" value="photo">
+          <span class="mode-card-title">Photo of a document</span>
+          <span class="mode-card-desc">Phone photo of a printed page</span>
+        </label>
+        <label class="mode-card">
+          <input type="radio" name="mode" value="handwriting">
+          <span class="mode-card-title">Handwritten notes</span>
+          <span class="mode-card-desc">Notepads, whiteboards, sticky notes</span>
+        </label>
+      </div>
+
+      <label class="input-field">
+        <span>Auto-run template (optional)</span>
+        <select name="template" id="upload-template-select">
+          <option value="">OCR extraction only</option>
+        </select>
+      </label>
+
+      <details id="upload-advanced" class="advanced-section">
+        <summary>Advanced options</summary>
+        <div class="form-grid advanced-grid">
+          <label class="checkbox-field">
+            <input type="checkbox" name="preprocess" checked> Preprocess (deskew / denoise / CLAHE)
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" name="force_ocr"> Force full-page OCR
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" name="crops"> Generate verification PNG crops
+          </label>
+
+          <label class="input-field">
+            <span>Page range (optional)</span>
+            <input type="text" name="pages" placeholder="e.g. 1-3,5">
+          </label>
+
+          <label class="input-field">
+            <span>Table mode</span>
+            <select name="table_mode">
+              <option value="fast" selected>fast (CPU-friendly)</option>
+              <option value="accurate">accurate</option>
+            </select>
+          </label>
+
+          <label class="input-field">
+            <span>DPI</span>
+            <input type="number" name="dpi" value="250" min="100" max="400">
+          </label>
+
+          <label class="checkbox-field">
+            <input type="checkbox" name="think"> Enable Qwen thinking tokens (slower)
+          </label>
+        </div>
+      </details>
+
+      <div id="upload-error" class="alert-banner alert-danger" hidden></div>
+
+      <div class="dialog-actions">
+        <button type="button" id="btn-cancel-upload" class="btn btn-secondary">Cancel</button>
+        <button type="submit" id="btn-submit-upload" class="btn btn-primary">Start Extraction</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Settings Modal Dialog -->
+  <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-dialog-title">
+    <div class="dialog-header">
+      <h1 id="settings-dialog-title">Settings</h1>
+      <button type="button" id="btn-close-settings" class="btn btn-icon" aria-label="Close Settings">✕</button>
+    </div>
+    <form id="settings-form" class="upload-form">
+      <label class="input-field">
+        <span>Text model (templates)</span>
+        <select id="settings-text-model" name="text_model"></select>
+      </label>
+
+      <label class="input-field">
+        <span>Handwriting model</span>
+        <select id="settings-vision-model" name="vision_model"></select>
+      </label>
+
+      <label class="input-field">
+        <span>Default mode</span>
+        <select id="settings-default-mode" name="default_mode">
+          <option value="document">Printed document</option>
+          <option value="photo">Photo of a document</option>
+          <option value="handwriting">Handwritten notes</option>
+        </select>
+      </label>
+
+      <div class="form-grid">
+        <label class="input-field">
+          <span>Phone upload port</span>
+          <input type="number" id="settings-phone-port" name="phone_port" min="1" max="65535" value="8766">
+        </label>
+
+        <label class="input-field">
+          <span>Default phone session length</span>
+          <select id="settings-phone-minutes" name="phone_session_minutes">
+            <option value="5">5 minutes</option>
+            <option value="15" selected>15 minutes</option>
+            <option value="30">30 minutes</option>
+            <option value="60">60 minutes</option>
+          </select>
+        </label>
+      </div>
+
+      <div id="settings-feedback" class="alert-banner" hidden></div>
+
+      <div class="dialog-actions">
+        <button type="button" id="btn-cancel-settings" class="btn btn-secondary">Cancel</button>
+        <button type="submit" id="btn-save-settings" class="btn btn-primary">Save Settings</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Phone Upload QR Modal Dialog -->
+  <dialog id="phone-dialog" closedby="any" aria-labelledby="phone-dialog-title">
+    <div class="dialog-header">
+      <h1 id="phone-dialog-title">Phone upload</h1>
+      <button type="button" id="btn-close-phone" class="btn btn-icon" aria-label="Close Phone Upload">✕</button>
+    </div>
+    <div class="upload-form">
+      <div class="form-grid">
+        <label class="input-field">
+          <span>Default mode on phone</span>
+          <select id="phone-mode-select">
+            <option value="photo" selected>Photo of a document</option>
+            <option value="document">Printed document</option>
+            <option value="handwriting">Handwritten notes</option>
+          </select>
+        </label>
+
+        <label class="input-field">
+          <span>Session length</span>
+          <select id="phone-minutes-select">
+            <option value="5">5 minutes</option>
+            <option value="15" selected>15 minutes</option>
+            <option value="30">30 minutes</option>
+            <option value="60">60 minutes</option>
+          </select>
+        </label>
+
+        <label id="phone-network-wrap" class="input-field" style="grid-column: span 2;" hidden>
+          <span>Network (switch if your phone cannot open the QR link)</span>
+          <select id="phone-network-select"></select>
+        </label>
+      </div>
+
+      <div id="phone-qr-panel" class="phone-qr-panel">
+        <div id="phone-qr-wrap" class="phone-qr-wrap" aria-label="QR code for phone upload"></div>
+        <div class="phone-url-row">
+          <input type="text" id="phone-url-input" readonly aria-label="Phone upload link">
+          <button type="button" id="btn-copy-phone-url" class="btn btn-secondary">Copy</button>
+        </div>
+        <div id="phone-countdown" class="muted-meta"></div>
+      </div>
+
+      <div class="alert-banner alert-warn">
+        The first time, Windows may ask whether to allow Python on the network. Choose <strong>Private networks</strong> only, then click Allow.
+      </div>
+
+      <div id="phone-error" class="alert-banner alert-danger" hidden></div>
+
+      <div>
+        <strong style="font-size: 12px;">Received from phone</strong>
+        <div id="phone-uploads-list" class="phone-uploads-list">
+          <span class="muted-meta">Waiting for uploads from your phone…</span>
+        </div>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" id="btn-phone-stop" class="btn btn-danger">Stop</button>
+        <button type="button" id="btn-phone-new" class="btn btn-primary">New code</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
